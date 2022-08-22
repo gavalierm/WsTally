@@ -6,6 +6,7 @@
  */
 
 #include <Arduino.h>
+#include <EEPROM.h>
 
 #include <ESP8266WiFi.h>
 //#include <ArduinoJson.h>
@@ -18,6 +19,9 @@
 #ifdef __AVR__
  #include <avr/power.h> // Required for 16 MHz Adafruit Trinket
 #endif
+
+// define the number of bytes you want to access
+#define EEPROM_SIZE 1
 
 #define SSID "VideoPP"
 #define PASS "ZelenaParadajka24"
@@ -194,6 +198,8 @@ void parseMessage( uint8_t * payload ){
       USE_SERIAL.println(luminance);
       pixels.setBrightness(luminance);
       pixels.show(); // light up
+      EEPROM.write(0, luminance);
+      EEPROM.commit();
   }
   
 }
@@ -202,6 +208,14 @@ void setup() {
   pixels.begin(); // INITIALIZE NeoPixel pixel object (REQUIRED)
 
 	USE_SERIAL.begin(115200); delay(500); //Waiting for serial
+
+  // initialize EEPROM with predefined size
+  EEPROM.begin(EEPROM_SIZE);
+  
+  // read the last LED state from flash memory
+  if( EEPROM.read(0) > 5 ){
+    luminance = EEPROM.read(0);
+  }
 
   doSignal(white,0,1); //power on
 
