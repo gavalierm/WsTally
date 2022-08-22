@@ -190,8 +190,8 @@ void parseMessage( uint8_t * payload ){
   }else if(cmd.equals("SET-LUMINANCE")){
     String data = message.substring(cmd.length());
     luminance = data.toInt();
-      if( luminance < 5 ){
-        luminance = 5;  
+      if( luminance < 10 ){
+        luminance = 10;  
       }else if( luminance > 255 ){
         luminance = 255;  
       }
@@ -211,7 +211,7 @@ void setup() {
 
   // initialize EEPROM with predefined size
   EEPROM.begin(EEPROM_SIZE);
-  
+
   // read the last LED state from flash memory
   if( EEPROM.read(0) > 5 ){
     luminance = EEPROM.read(0);
