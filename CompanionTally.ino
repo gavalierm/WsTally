@@ -89,7 +89,7 @@ void doSignal(uint32_t color, int start_led = 0, int end_led = NUMPIXELS){
   pixels.fill(black, 0, NUMPIXELS); //reset tp full black
   pixels.fill(color, start_led, end_led);
   //set luminance of whole strip // WARNING CAN BE LOSS by using lower value without reseting the color to the full bright
-  if (color == black) {
+  if (color == gray) {
       if(luminance < 125 ){
         pixels.setBrightness(125);
       }else{
