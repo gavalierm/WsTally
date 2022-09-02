@@ -89,10 +89,20 @@ void doSignal(uint32_t color, int start_led = 0, int end_led = NUMPIXELS){
   pixels.fill(black, 0, NUMPIXELS); //reset tp full black
   pixels.fill(color, start_led, end_led);
   //set luminance of whole strip // WARNING CAN BE LOSS by using lower value without reseting the color to the full bright
-  if( color == black && luminance < 125 ){
-    pixels.setBrightness(125);
-  }else{
-    pixels.setBrightness(luminance);
+  switch (color) {
+    case black:
+      if(luminance < 125 ){
+        pixels.setBrightness(125);
+      }else{
+        pixels.setBrightness(luminance);
+      }
+      break;
+    case green:
+      pixels.setBrightness(round(luminance * 0.8));
+      break;
+    default:
+      pixels.setBrightness(luminance);
+      break;
   }
   //send defined pattern to the led strip
   pixels.show(); 
@@ -190,8 +200,8 @@ void parseMessage( uint8_t * payload ){
   }else if(cmd.equals("SET-LUMINANCE")){
     String data = message.substring(cmd.length());
     luminance = data.toInt();
-      if( luminance < 10 ){
-        luminance = 10;  
+      if( luminance < 15 ){
+        luminance = 15;  
       }else if( luminance > 255 ){
         luminance = 255;  
       }
