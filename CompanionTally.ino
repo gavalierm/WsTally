@@ -89,20 +89,16 @@ void doSignal(uint32_t color, int start_led = 0, int end_led = NUMPIXELS){
   pixels.fill(black, 0, NUMPIXELS); //reset tp full black
   pixels.fill(color, start_led, end_led);
   //set luminance of whole strip // WARNING CAN BE LOSS by using lower value without reseting the color to the full bright
-  switch (color) {
-    case black:
+  if (color == black) {
       if(luminance < 125 ){
         pixels.setBrightness(125);
       }else{
         pixels.setBrightness(luminance);
       }
-      break;
-    case green:
+  } else if(color == green) {
       pixels.setBrightness(round(luminance * 0.8));
-      break;
-    default:
+  } else {
       pixels.setBrightness(luminance);
-      break;
   }
   //send defined pattern to the led strip
   pixels.show(); 
