@@ -48,7 +48,7 @@ Adafruit_NeoPixel pixels(NUMPIXELS, LED_PIN, NEO_GRB + NEO_KHZ800);
 int luminance = 255; //at full
 
 uint32_t black = pixels.Color(0, 0, 0);
-uint32_t gray = pixels.Color(120, 100, 40);
+uint32_t gray = pixels.Color(100, 80, 60);
 uint32_t red = pixels.Color(255, 0, 0);
 uint32_t green = pixels.Color(0, 255, 0);
 uint32_t blue = pixels.Color(0, 0, 255);
@@ -80,7 +80,7 @@ bool signal_state = false;
 
 String hostname = "ESP Tally";
 
-void doSignal(uint32_t color, int start_led = 0, int end_led = NUMPIXELS){
+void doSignal(uint32_t color, int start_led = 0, int end_led = NUMPIXELS, float koef = 1){
   if( color == signal_color ){
     return;
   }
@@ -89,17 +89,17 @@ void doSignal(uint32_t color, int start_led = 0, int end_led = NUMPIXELS){
   pixels.fill(black, 0, NUMPIXELS); //reset tp full black
   pixels.fill(color, start_led, end_led);
   //set luminance of whole strip // WARNING CAN BE LOSS by using lower value without reseting the color to the full bright
-  if (color == gray) {
-      if(luminance < 125 ){
-        pixels.setBrightness(125);
-      }else{
-        pixels.setBrightness(luminance);
-      }
-  } else if(color == green) {
-      pixels.setBrightness(round(luminance * 0.8));
-  } else {
-      pixels.setBrightness(luminance);
+  pixels.setBrightness(luminance);
+  //
+  int lumi = round(luminance * koef);
+  if( lumi < 50 ){
+    lumi = 50;  
+  }else if( lumi > 255 ){
+    lumi = 255;  
   }
+  //
+  pixels.setBrightness(lumi);
+  
   //send defined pattern to the led strip
   pixels.show(); 
   signal_color = color; //set last
@@ -196,8 +196,8 @@ void parseMessage( uint8_t * payload ){
   }else if(cmd.equals("SET-LUMINANCE")){
     String data = message.substring(cmd.length());
     luminance = data.toInt();
-      if( luminance < 15 ){
-        luminance = 15;  
+      if( luminance < 50 ){
+        luminance = 50;  
       }else if( luminance > 255 ){
         luminance = 255;  
       }
@@ -367,6 +367,8 @@ void loop() {
         USE_SERIAL.println("SIGNALING...");
           if( tally_color == gray ){
             doSignal(tally_color,0,1); //o
+          }else if( tally_color == green ){
+            doSignal(tally_color,1); //o
           }else{
             doSignal(tally_color); //o
           }
