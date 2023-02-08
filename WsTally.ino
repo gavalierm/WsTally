@@ -26,7 +26,7 @@
 #define SSID "VideoPP"
 #define PASS "ZelenaParadajka24"
 
-#define HOST "bridgerpi.local" //brdige
+#define HOST "atemrpi.local" //brdige
 //#define HOST "gavo-macbook-m1.local" //brdige
 #define PORT 9240 // Enter server port
 
