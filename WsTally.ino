@@ -45,6 +45,8 @@ WebSocketsClient webSocket;
 
 Adafruit_NeoPixel pixels(NUMPIXELS, LED_PIN, NEO_GRB + NEO_KHZ800);
 
+bool tally_locked = true;
+
 int luminance = 255; //at full
 
 uint32_t black = pixels.Color(0, 0, 0);
@@ -56,6 +58,7 @@ uint32_t orange = pixels.Color(255, 100, 0);
 uint32_t white = pixels.Color(255, 255, 255);
 uint32_t violet = pixels.Color(255, 0, 250);
 uint32_t pink = pixels.Color(255,190,200);
+uint32_t yellow = pixels.Color(255, 200, 0);
 
 int tally_id = 0;
 
@@ -170,7 +173,16 @@ void parseMessage( uint8_t * payload ){
   }
 
   //USE_SERIAL.println(cmd);
-  if(cmd.equals("TALLY-PGM") || cmd.equals("TALLY-PVW")){
+    if(cmd.equals("TALLY-LOCK")){
+      String id = message.substring(cmd.length());
+      if(id.toInt() == 1){
+        tally_locked = true;
+        tally_color = yellow;
+      }else{
+        tally_locked = false;
+        tally_color == gray;
+      }    
+    }else if(cmd.equals("TALLY-PGM") || cmd.equals("TALLY-PVW")){
     String id = message.substring(cmd.length()); 
     //id = id.substring(0,id.indexOf(' '));
     USE_SERIAL.println(id);
@@ -189,6 +201,7 @@ void parseMessage( uint8_t * payload ){
     }else{
       tally_color = gray;
     }
+
   }else if(cmd.equals("TALLY-TRS")){
     if( pgm == tally_id || pvw == tally_id || trs == tally_id){
       tally_color = red;
@@ -362,6 +375,9 @@ void loop() {
         interval = 50;
       }
       
+      if(tally_locked){
+        tally_color = yellow;
+      }
        // How much time has passed, accounting for rollover with subtraction!
        if ((unsigned long)(currentMillis - previousMillis) >= interval) {
         USE_SERIAL.println("SIGNALING...");
