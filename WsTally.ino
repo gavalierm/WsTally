@@ -45,7 +45,7 @@ WebSocketsClient webSocket;
 
 Adafruit_NeoPixel pixels(NUMPIXELS, LED_PIN, NEO_GRB + NEO_KHZ800);
 
-bool tally_locked = true;
+bool tally_locked = false;
 
 int luminance = 255; //at full
 
@@ -180,7 +180,7 @@ void parseMessage( uint8_t * payload ){
         tally_color = yellow;
       }else{
         tally_locked = false;
-        tally_color == gray;
+        tally_color = gray;
       }    
     }else if(cmd.equals("TALLY-PGM") || cmd.equals("TALLY-PVW")){
     String id = message.substring(cmd.length()); 
