@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "node-schedule": "^2.1.1",
+    "ws": "^8.12.0"
+  }
+}
