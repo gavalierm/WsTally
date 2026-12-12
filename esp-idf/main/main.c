@@ -50,6 +50,8 @@ static char hostname[32];
 static int pgm = 0, pvw = 0, trs = 0;
 static bool tally_locked = false;
 static volatile int luminance = 255;
+static volatile bool lum_dirty = false;     /* jas sa zmenil, uloží ho úloha tlačidla 3 s po poslednej zmene */
+static volatile uint32_t lum_changed = 0;   /* ms poslednej zmeny jasu */
 
 #define LED_N CONFIG_TALLY_LED_COUNT
 typedef struct { uint8_t r, g, b; } rgb_t;
@@ -61,7 +63,8 @@ static const rgb_t C_BLUE   = {0, 0, 255};
 static const rgb_t C_ORANGE = {255, 100, 0};
 static const rgb_t C_WHITE  = {255, 255, 255};
 static const rgb_t C_YELLOW = {255, 200, 0};
-static rgb_t tally_color = {100, 80, 60};
+enum { T_GRAY, T_RED, T_GREEN, T_YELLOW };
+static volatile uint8_t tally_state = T_GRAY; /* jeden bajt: úlohy WS a LED ho čítajú bez polovičných hodnôt */
 
 static EventGroupHandle_t ev;
 #define GOT_IP_BIT    BIT0
@@ -102,17 +105,37 @@ static void led_init(void)
         .led_pixel_format = LED_PIXEL_FORMAT_GRB,
         .led_model = LED_MODEL_WS2812,
     };
-    led_strip_rmt_config_t rc = {
-        .clk_src = RMT_CLK_SRC_DEFAULT,
-        .resolution_hz = 10 * 1000 * 1000,
-    };
-    ESP_ERROR_CHECK(led_strip_new_rmt_device(&sc, &rc, &strip));
+    /* celý rámec (7 LED x 24 bitov = 168 symbolov) naraz v pamäti RMT: bez dopĺňania
+       prerušením, ktoré pri záťaži Wi-Fi/USB mešká a LED potom bliknú náhodnými dátami */
+    static const size_t mem[] = {192, 144, 96, 0};
+    esp_err_t e = ESP_FAIL;
+    for (int i = 0; i < 4 && e != ESP_OK; i++) {
+        led_strip_rmt_config_t rc = {
+            .clk_src = RMT_CLK_SRC_DEFAULT,
+            .resolution_hz = 10 * 1000 * 1000,
+            .mem_block_symbols = mem[i],
+        };
+        e = led_strip_new_rmt_device(&sc, &rc, &strip);
+        if (e == ESP_OK) {
+            ESP_LOGI(TAG, "LED: RMT pamäť %d symbolov", (int)mem[i]);
+        }
+    }
+    ESP_ERROR_CHECK(e);
 }
 
 /* mask: bit i = LED i svieti farbou c */
-static void led_mask(rgb_t c, uint32_t mask)
+static void led_mask(rgb_t c, uint32_t mask, int lum)
 {
-    int lum = luminance < 50 ? 50 : (luminance > 255 ? 255 : luminance);
+    static rgb_t last_c;
+    static uint32_t last_mask = 0xffffffff;
+    static int last_lum = -1;
+    lum = lum < 0 ? 0 : (lum > 255 ? 255 : lum);
+    if (mask == last_mask && lum == last_lum && memcmp(&c, &last_c, sizeof c) == 0) {
+        return; /* rovnaký obraz: neposielaj znova */
+    }
+    last_c = c;
+    last_mask = mask;
+    last_lum = lum;
     xSemaphoreTake(led_mx, portMAX_DELAY);
     for (int i = 0; i < LED_N; i++) {
         bool on = mask & (1u << i);
@@ -124,11 +147,11 @@ static void led_mask(rgb_t c, uint32_t mask)
 }
 
 /* ako doSignal(color, from, to) vo WsTally.ino */
-static void led_range(rgb_t c, int from, int to)
+static void led_range(rgb_t c, int from, int to, int lum)
 {
     uint32_t m = 0;
     for (int i = from; i < to && i < LED_N; i++) m |= 1u << i;
-    led_mask(c, m);
+    led_mask(c, m, lum);
 }
 
 static uint32_t id_mask(int id)
@@ -440,7 +463,7 @@ static void parse_message(char *msg)
 
     if (strcmp(msg, "TALLY-LOCK") == 0) {
         tally_locked = (val == 1);
-        tally_color = tally_locked ? C_YELLOW : C_GRAY;
+        tally_state = tally_locked ? T_YELLOW : T_GRAY;
     } else if (strcmp(msg, "TALLY-PGM") == 0 || strcmp(msg, "TALLY-PVW") == 0) {
         if (msg[7] == 'G') {
             trs = pgm;
@@ -448,13 +471,15 @@ static void parse_message(char *msg)
         } else {
             pvw = val;
         }
-        tally_color = pgm == tally_id ? C_RED : (pvw == tally_id ? C_GREEN : C_GRAY);
+        tally_state = pgm == tally_id ? T_RED : (pvw == tally_id ? T_GREEN : T_GRAY);
     } else if (strcmp(msg, "TALLY-TRS") == 0) {
         if (pgm == tally_id || pvw == tally_id || trs == tally_id) {
-            tally_color = C_RED;
+            tally_state = T_RED;
         }
     } else if (strcmp(msg, "SET-LUMINANCE") == 0) {
         luminance = val < 50 ? 50 : (val > 255 ? 255 : val);
+        lum_changed = (uint32_t)(esp_timer_get_time() / 1000);
+        lum_dirty = true;
         ESP_LOGI(TAG, "jas %d", luminance);
     } else if (strcmp(msg, "WIFI") == 0) {
         wifi_from_message(arg);
@@ -592,9 +617,50 @@ static void console_task(void *p)
     }
 }
 
-/* ---------- tlačidlo ID ---------- */
-static volatile int64_t id_show_until = 0;
+/* ---------- tlačidlo ----------
+ * Časy zdieľané medzi úlohami sú 32-bitové milisekundy: 64-bitový zápis je na ESP32-C3 dvojkrokový
+ * a druhá úloha mohla prečítať polovičnú hodnotu (preblikli všetky LED, tlačidlo reagovalo zle).
+ */
+static volatile uint32_t id_show_until = 0;     /* zobrazenie ID (aj po štarte) */
+static volatile uint32_t id_mode_until = 0;     /* režim zmeny ID po podržaní tlačidla */
+static volatile uint32_t hold_start = 0;        /* začiatok podržania, platí pri holding */
+static volatile bool holding = false;
+#define HOLD_MS 1000      /* podržanie na režim ID */
+#define HOLD_ANIM_MS 200  /* animácia až po 0,2 s, krátke stlačenie nebliká */
+#define BTN_POLL_MS 10
+#define GRAY_MIN_LUM 48 /* sivá v pokoji nejde pod tretí stupeň jasu */
 
+static inline uint32_t now_ms(void)
+{
+    return (uint32_t)(esp_timer_get_time() / 1000);
+}
+
+static inline bool before(uint32_t until, uint32_t now)
+{
+    return (int32_t)(until - now) > 0;
+}
+
+/* krátke stlačenie: ďalší stupeň jasu (255 -> 128 -> 48 -> 16 -> 255) */
+static void brightness_step(void)
+{
+    int l = luminance;
+    luminance = l > 128 ? 128 : (l > 48 ? 48 : (l > 16 ? 16 : 255));
+    lum_changed = now_ms();
+    lum_dirty = true;
+    ESP_LOGI(TAG, "jas %d (tlačidlo)", luminance);
+}
+
+static void id_step(void)
+{
+    tally_id = tally_id % ID_MAX + 1;
+    nvs_put_i32("id", tally_id);
+    snprintf(hostname, sizeof hostname, "ESP-Tally-%d", tally_id);
+    ESP_LOGI(TAG, "ID: %d", tally_id);
+    tally_state = pgm == tally_id ? T_RED : (pvw == tally_id ? T_GREEN : T_GRAY);
+    xEventGroupSetBits(ev, WS_REJOIN_BIT);
+}
+
+/* krátke stlačenie = jas; podržanie 1 s = režim ID (ukáže ID, krátke stlačenia ho posúvajú, koniec po 3 s) */
 static void button_task(void *p)
 {
     gpio_config_t io = {
@@ -604,63 +670,91 @@ static void button_task(void *p)
     };
     gpio_config(&io);
     int last = 1, stable = 0;
+    bool down = false, long_done = false;
+    uint32_t t_down = 0;
     for (;;) {
         int lv = gpio_get_level(CONFIG_TALLY_BUTTON_GPIO);
         stable = (lv == last) ? stable + 1 : 0;
-        if (lv != last) {
-            last = lv;
-        } else if (stable == 2 && lv == 0) { /* stlačené 40 ms */
-            bool showing = esp_timer_get_time() < id_show_until;
-            if (showing) { /* prvé stlačenie iba ukáže ID, ďalšie ho posúvajú */
-                tally_id = tally_id % ID_MAX + 1;
-                nvs_put_i32("id", tally_id);
-                snprintf(hostname, sizeof hostname, "ESP-Tally-%d", tally_id);
-                ESP_LOGI(TAG, "ID: %d", tally_id);
-                tally_color = pgm == tally_id ? C_RED : (pvw == tally_id ? C_GREEN : C_GRAY);
-                xEventGroupSetBits(ev, WS_REJOIN_BIT);
+        last = lv;
+        uint32_t now = now_ms();
+        if (stable == 2) { /* stav stabilný 30 ms */
+            if (lv == 0 && !down) {
+                down = true;
+                long_done = false;
+                t_down = now;
+                hold_start = now;
+                holding = true;
+            } else if (lv == 1 && down) {
+                down = false;
+                holding = false;
+                if (!long_done) {
+                    if (before(id_mode_until, now)) {
+                        id_step();
+                        id_show_until = now + 3000;
+                        id_mode_until = now + 3000;
+                    } else {
+                        brightness_step();
+                    }
+                }
             }
-            id_show_until = esp_timer_get_time() + 3000000;
         }
-        vTaskDelay(pdMS_TO_TICKS(20));
+        if (down && !long_done && now - t_down >= HOLD_MS) {
+            long_done = true;
+            holding = false;
+            id_show_until = now + 3000;
+            id_mode_until = now + 3000;
+            ESP_LOGI(TAG, "ID režim, ID %d", tally_id);
+        }
+        if (lum_dirty && now - lum_changed >= 3000) { /* jas ulož až po 3 s pokoja, nie pri každom kliknutí */
+            lum_dirty = false;
+            nvs_put_i32("lum", luminance);
+            ESP_LOGI(TAG, "jas %d uložený", luminance);
+        }
+        vTaskDelay(pdMS_TO_TICKS(BTN_POLL_MS));
     }
 }
 
 /* ---------- signalizácia (loop() z WsTally.ino) ---------- */
 static void led_task(void *p)
 {
+    uint32_t blink_next = 0;
     bool blink = false;
-    rgb_t shown = {1, 2, 3};
-    int shown_lum = -1;
     for (;;) {
-        if (esp_timer_get_time() < id_show_until) {
-            led_mask(C_WHITE, id_mask(tally_id));
-            shown = (rgb_t){1, 2, 3};
-            vTaskDelay(pdMS_TO_TICKS(50));
-            continue;
-        }
-        EventBits_t b = xEventGroupGetBits(ev);
-        if (!(b & GOT_IP_BIT) || !(b & WS_UP_BIT)) {
-            /* modrá = bez Wi-Fi, oranžová = bez bridge; blikanie na 1. LED */
-            rgb_t c = !(b & GOT_IP_BIT) ? C_BLUE : C_ORANGE;
-            blink = !blink;
-            led_range(blink ? c : C_BLACK, 0, 1);
-            shown = (rgb_t){1, 2, 3};
-            vTaskDelay(pdMS_TO_TICKS(blink ? 900 : 100));
-            continue;
-        }
-        rgb_t c = tally_locked ? C_YELLOW : tally_color;
-        if (memcmp(&c, &shown, sizeof c) != 0 || shown_lum != luminance) {
-            if (memcmp(&c, &C_GRAY, sizeof c) == 0) {
-                led_range(c, 0, 1);      /* pokoj: iba 1. LED */
-            } else if (memcmp(&c, &C_GREEN, sizeof c) == 0) {
-                led_range(c, 1, LED_N);  /* náhľad: bez 1. LED */
-            } else {
-                led_range(c, 0, LED_N);
+        uint32_t now = now_ms();
+        if (holding) {
+            uint32_t held = now - hold_start;
+            if (held >= HOLD_ANIM_MS) {
+                /* podržanie: LED sa napĺňajú 1 -> 7, plné = režim ID */
+                int n = 1 + (int)((held - HOLD_ANIM_MS) * LED_N / (HOLD_MS - HOLD_ANIM_MS));
+                led_range(C_WHITE, 0, n > LED_N ? LED_N : n, luminance);
+                vTaskDelay(pdMS_TO_TICKS(10));
+                continue;
             }
-            shown = c;
-            shown_lum = luminance;
         }
-        vTaskDelay(pdMS_TO_TICKS(20));
+        if (before(id_show_until, now)) {
+            led_mask(C_WHITE, id_mask(tally_id), luminance);
+        } else {
+            EventBits_t b = xEventGroupGetBits(ev);
+            uint8_t st = tally_locked ? T_YELLOW : tally_state;
+            if (!(b & GOT_IP_BIT) || !(b & WS_UP_BIT)) {
+                /* modrá = bez Wi-Fi, oranžová = bez bridge; blikanie 900/100 ms na 1. LED */
+                if (!before(blink_next, now)) {
+                    blink = !blink;
+                    blink_next = now + (blink ? 900 : 100);
+                }
+                rgb_t c = !(b & GOT_IP_BIT) ? C_BLUE : C_ORANGE;
+                led_range(blink ? c : C_BLACK, 0, 1, luminance);
+            } else if (st == T_GRAY) {
+                /* pokoj: iba 1. LED; najnižší stupeň (16) sivá nepreberá, ostáva na 48 (jedna LED by takmer nesvietila) */
+                led_range(C_GRAY, 0, 1, luminance < GRAY_MIN_LUM ? GRAY_MIN_LUM : luminance);
+            } else if (st == T_GREEN) {
+                led_range(C_GREEN, 1, LED_N, luminance); /* náhľad: bez 1. LED */
+            } else {
+                led_range(st == T_RED ? C_RED : C_YELLOW, 0, LED_N, luminance);
+            }
+        }
+        /* led_mask posiela do LED iba zmenený obraz, časté volanie je lacné */
+        vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
 
@@ -670,22 +764,26 @@ void app_main(void)
     led_mx = xSemaphoreCreateMutex();
     ev = xEventGroupCreate();
     led_init();
-    led_range(C_WHITE, 0, 1);
+    led_range(C_WHITE, 0, 1, 255);
 
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         nvs_flash_erase();
         nvs_flash_init();
     }
+    luminance = nvs_get_i32_def("lum", 255);
+    if (luminance < 16 || luminance > 255) {
+        luminance = 255;
+    }
     tally_id = nvs_get_i32_def("id", 1);
     if (tally_id < 1 || tally_id > ID_MAX) {
         tally_id = 1;
     }
     snprintf(hostname, sizeof hostname, "ESP-Tally-%d", tally_id);
-    ESP_LOGI(TAG, "TALLY ID: %d, hostname %s", tally_id, hostname);
+    ESP_LOGI(TAG, "TALLY ID: %d, hostname %s, jas %d", tally_id, hostname, luminance);
 
     /* po štarte ukáž ID 3 s (ako blikanie ID vo WsTally.ino) */
-    id_show_until = esp_timer_get_time() + 3000000;
+    id_show_until = now_ms() + 3000;
     xTaskCreate(led_task, "led", 3072, NULL, 4, NULL);
     xTaskCreate(button_task, "btn", 2560, NULL, 4, NULL);
 

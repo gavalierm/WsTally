@@ -12,7 +12,7 @@ Tally svetlá pre strih: doska ESP s LED shieldom sa cez Wi-Fi pripojí na WebSo
 
 - Wemos/LOLIN C3 Mini (ESP32-C3, 4 MB flash)
 - 7× WS2812 shield na pine **D4 (GPIO6)**; LED 1 je stred okrúhleho shieldu
-- vstavané tlačidlo **GPIO9** nastavuje ID
+- vstavané tlačidlo **GPIO9**: krátke stlačenie = jas, podržanie = ID
 
 ## Protokol (WebSocket, textové správy)
 
@@ -24,7 +24,7 @@ Tally sa pripája na `ws://tally.lan:9240/`. Po pripojení pošle `JOIN ESP-Tall
 | `TALLY-PVW <id>` | vstup v náhľade; vlastné ID = **zelená** bez stredovej LED |
 | `TALLY-TRS` | prechod: červená, ak je tally v PGM, PVW alebo bolo v PGM pred prechodom |
 | `TALLY-LOCK 1` / `0` | zámok: **žltá** na všetkých LED (prebije PGM aj PVW) / koniec zámku |
-| `SET-LUMINANCE <50-255>` | jas; po štarte vždy 255, neukladá sa |
+| `SET-LUMINANCE <50-255>` | jas všetkých tally naraz (jednotlivo sa doladí tlačidlom); uloží sa |
 | `WIFI <ssid> <heslo>` | **pridá** Wi-Fi sieť do pamäte; rovnaké SSID = zmena hesla |
 | `WIFI` | zmaže uložené siete, ostane predvolená |
 | `SCAN` | vypíše viditeľné siete do logu (diagnostika) |
@@ -41,7 +41,10 @@ Bridge posiela správy všetkým tally naraz, takže `WIFI` zmení všetky pripo
 | Wi-Fi OK, bez bridge | stred bliká **oranžovo** |
 | pokoj | stred svieti **sivo** |
 | PGM / PVW / zámok | červená / zelená bez stredu / žltá |
-| štart, stlačenie tlačidla | 3 s **ID**: 1-7 = počet bielych bodiek, 8 = každá druhá LED |
+| štart, režim ID | 3 s **ID**: 1-7 = počet bielych bodiek, 8 = každá druhá LED |
+| podržanie tlačidla | LED sa postupne napĺňajú 1 → 7, plné = režim ID |
+
+Jas platí pre všetky stavy a farby. Sivá v pokoji nejde pod 48 (pri najnižšom stupni 16 svieti iba jedna LED).
 
 ## Wi-Fi
 
@@ -52,10 +55,16 @@ Bridge posiela správy všetkým tally naraz, takže `WIFI` zmení všetky pripo
   reštartu a pri výpadku sa pripája znova iba na ňu.
 - Funguje WPA2 aj WPA2/WPA3 mixed (PMF, SAE).
 
-## ID tally (1-8)
+## Tlačidlo
 
-Prvé stlačenie tlačidla ukáže ID na 3 s, každé ďalšie počas zobrazenia ho posunie (… 7 → 8 → 1)
-a hneď uloží do pamäte (NVS). Platí aj po reštarte.
+| Akcia | Účinok |
+|---|---|
+| **krátke stlačenie** | jas o stupeň nižšie: 255 → 128 → 48 → 16 → 255 (reaguje po pustení) |
+| **podržanie 1 s** | animácia 1 → 7 LED, potom **režim ID**: ukáže ID, každé krátke stlačenie ho posunie (… 7 → 8 → 1); po 3 s bez stlačenia sa režim sám vypne |
+
+- **Jas** je jedna hodnota pre tlačidlo aj `SET-LUMINANCE`, platí posledná zmena. Tlačidlo ide z aktuálneho
+  jasu na najbližší nižší stupeň. Jas sa uloží do pamäte (NVS) 3 s po poslednej zmene a platí aj po reštarte.
+- **ID** (1-8) sa uloží hneď po zmene a platí aj po reštarte. Po štarte ho doska 3 s ukáže.
 
 ## Zostavenie a nahratie
 
