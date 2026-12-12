@@ -1,0 +1,26 @@
+menu "Tally"
+config TALLY_WIFI_SSID
+    string "Predvolené Wi-Fi SSID (správa WIFI ho prepíše v NVS)"
+    default "tallywifi"
+config TALLY_WIFI_PASSWORD
+    string "Predvolené Wi-Fi heslo"
+    default "tallywifi"
+config TALLY_WIFI_TX_POWER_LIMIT
+    int "Obmedzenie vysielacieho výkonu v 0,25 dBm (0 = bez obmedzenia, 34 = 8,5 dBm)"
+    default 0
+config TALLY_WS_HOST
+    string "WebSocket server (DNS meno alebo IP)"
+    default "tally.lan"
+config TALLY_WS_PORT
+    int "WebSocket port"
+    default 9240
+config TALLY_LED_GPIO
+    int "GPIO LED shieldu (D4 na C3 Mini = GPIO6)"
+    default 6
+config TALLY_LED_COUNT
+    int "Počet LED"
+    default 7
+config TALLY_BUTTON_GPIO
+    int "GPIO tlačidla ID (vstavané tlačidlo 9 na C3 Mini)"
+    default 9
+endmenu

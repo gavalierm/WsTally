@@ -1,0 +1,6 @@
+.DS_Store
+esp-idf/build/
+esp-idf/sdkconfig
+esp-idf/sdkconfig.old
+esp-idf/managed_components/
+__pycache__/
