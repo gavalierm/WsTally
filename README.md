@@ -87,8 +87,9 @@ tools/nahraj.sh siete.txt        # servisná -> "WIFI ssid heslo" za každý ria
 tools/nahraj.sh --servis         # iba servisná zostava
 ```
 
-**Doska s produkčnou zostavou sa v PC neukáže.** Na ďalšie nahratie drž pri zapájaní USB tlačidlo
-dosky (GPIO9 = BOOT); doska sa ohlási v režime nahrávania a `tools/nahraj.sh` ju nájde.
+**Doska s produkčnou zostavou sa v PC neukáže.** Na ďalšie nahratie ju prepni do režimu nahrávania:
+drž tlačidlo **„9“** (GPIO9 = BOOT), krátko stlač **„RST“**, pusti „9“. Potom ju `tools/nahraj.sh` nájde.
+Po nahratí ju skript reštartuje cez watchdog (reset cez RTS by ju nechal stáť v resete).
 Úplné zmazanie (aj ID a sietí): `idf.py -B build-prod -D SDKCONFIG=build-prod/sdkconfig -p <port> erase-flash flash`.
 
 Nastavenia (predvolená Wi-Fi, server, piny, počet LED) sú v `idf.py menuconfig` → *Tally*

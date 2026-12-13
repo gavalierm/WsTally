@@ -813,12 +813,21 @@ void app_main(void)
        Keď je pripojený počítač (prichádzajú SOF rámce), počkaj, kým port otvorí;
        pri napájaní z nabíjačky sa nečaká. */
 #if !TALLY_USB
-    /* ESP-IDF vypína USB Serial/JTAG iba po zapnutí napájania, nie po resete jadra (napr. po nahratí);
-       vypni ho vždy: PC dosku nevidí a nemôže ju resetovať */
-    /* odpoj D+/D- (bez pull-up, s pull-down = SE0): PC zariadenie odhlási; potom vypni pad a hodiny */
+    /* Produkcia: USB Serial/JTAG úplne odpojiť, aby PC dosku nevidel a nemohol ju resetovať.
+       ESP-IDF pri štarte vypne iba hodiny a pad, zariadenie však na PC ostane prihlásené.
+       Postup: zapni hodiny (bez nich sa zápisy ignorujú), D+/D- bez pull-up s pull-down (SE0 = odpojenie),
+       vypni pad, piny GPIO18/19 s pull-down, vypni hodiny. */
+    PERIPH_RCC_ATOMIC() {
+        usb_serial_jtag_ll_enable_bus_clock(true);
+    }
     const usb_serial_jtag_pull_override_vals_t off = {.dp_pu = false, .dm_pu = false, .dp_pd = true, .dm_pd = true};
     usb_serial_jtag_ll_phy_enable_pull_override(&off);
     usb_serial_jtag_ll_phy_enable_pad(false);
+    /* piny D-/D+ (GPIO18/19) ako vstupy s pull-down, aby D+ nikdy nebol hore */
+    gpio_set_direction(GPIO_NUM_18, GPIO_MODE_INPUT);
+    gpio_set_direction(GPIO_NUM_19, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(GPIO_NUM_18, GPIO_PULLDOWN_ONLY);
+    gpio_set_pull_mode(GPIO_NUM_19, GPIO_PULLDOWN_ONLY);
     PERIPH_RCC_ATOMIC() {
         usb_serial_jtag_ll_enable_bus_clock(false);
     }

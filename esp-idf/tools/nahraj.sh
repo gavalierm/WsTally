@@ -6,8 +6,8 @@
 #                                   súboru (formát "ssid heslo"), potom produkčná zostava
 #   tools/nahraj.sh --servis        iba servisná zostava (log a správy cez USB)
 #
-# Produkčná zostava po štarte vypne USB: PC dosku nevidí. Na ďalšie nahratie pri zapájaní USB
-# drž tlačidlo dosky (GPIO9 = BOOT), doska sa ohlási v režime nahrávania.
+# Produkčná zostava po štarte vypne USB: PC dosku nevidí. Na ďalšie nahratie prepni dosku do režimu
+# nahrávania: drž tlačidlo „9“ (GPIO9 = BOOT), krátko stlač „RST“, pusti „9“.
 # Port: premenná PORT, inak prvý /dev/cu.usbmodem* alebo /dev/ttyACM*.
 set -u
 cd "$(dirname "$0")/.."
@@ -35,9 +35,12 @@ if [ "${1:-}" = "--servis" ] || [ -n "${1:-}" ]; then
   echo "siete uložené: $N"
 fi
 
-idf.py "${PROD[@]}" -p "$PORT" flash >/dev/null || { echo "CHYBA: nahratie produkčnej zostavy zlyhalo"; exit 1; }
+# zostav a nahraj; reset po nahratí cez watchdog: reset cez RTS nechá dosku bez USB stáť v resete
+idf.py "${PROD[@]}" build >/dev/null || { echo "CHYBA: zostavenie produkčnej zostavy zlyhalo"; exit 1; }
+(cd build-prod && python -m esptool --chip esp32c3 -p "$PORT" -b 460800 --before default_reset \
+  --after watchdog_reset write_flash "@flash_args" >/dev/null) || { echo "CHYBA: nahratie produkčnej zostavy zlyhalo"; exit 1; }
 sleep 4
 if [ -n "$(port)" ]; then
-  echo "CHYBA: doska je po nahratí stále viditeľná na USB"; exit 1
+  echo "CHYBA: doska je po nahratí stále viditeľná na USB (stlač RST alebo ju odpoj a zapoj)"; exit 1
 fi
 echo "OK: produkčná zostava nahratá, doska sa z USB odpojila"
