@@ -72,6 +72,7 @@ static const rgb_t C_BLUE   = {0, 0, 255};
 static const rgb_t C_ORANGE = {255, 100, 0};
 static const rgb_t C_WHITE  = {255, 255, 255};
 static const rgb_t C_YELLOW = {255, 200, 0};
+static const rgb_t C_HB     = {172, 68, 0};  /* heartbeat: oranžová s rovnakou intenzitou ako sivá (súčet 240) */
 enum { T_GRAY, T_RED, T_GREEN, T_YELLOW };
 static volatile uint8_t tally_state = T_GRAY; /* jeden bajt: úlohy WS a LED ho čítajú bez polovičných hodnôt */
 
@@ -827,11 +828,11 @@ static void led_task(void *p)
                 bool hb = before(hb_until, now);
                 if (st == T_GRAY) {
                     /* pokoj: iba 1. LED; najnižší stupeň (16) sivá nepreberá, ostáva na 48 (jedna LED by takmer nesvietila) */
-                    led_frame(C_GRAY, 1, luminance < GRAY_MIN_LUM ? GRAY_MIN_LUM : luminance, hb, C_ORANGE);
+                    led_frame(C_GRAY, 1, luminance < GRAY_MIN_LUM ? GRAY_MIN_LUM : luminance, hb, C_HB);
                 } else if (st == T_GREEN) {
-                    led_frame(C_GREEN, ((1u << LED_N) - 1) & ~1u, luminance, hb, C_ORANGE); /* náhľad: bez 1. LED */
+                    led_frame(C_GREEN, ((1u << LED_N) - 1) & ~1u, luminance, hb, C_HB); /* náhľad: bez 1. LED */
                 } else {
-                    led_frame(st == T_RED ? C_RED : C_YELLOW, (1u << LED_N) - 1, luminance, hb, C_ORANGE);
+                    led_frame(st == T_RED ? C_RED : C_YELLOW, (1u << LED_N) - 1, luminance, hb, C_HB);
                 }
             }
         }
