@@ -164,26 +164,39 @@ static void led_init(void)
 }
 
 /* mask: bit i = LED i svieti farbou c */
-static void led_mask(rgb_t c, uint32_t mask, int lum)
+/* hb: stredová LED (LED 1) svieti farbou hb_c namiesto obrazu (heartbeat), ostatné LED sa nemenia */
+static void led_frame(rgb_t c, uint32_t mask, int lum, bool hb, rgb_t hb_c)
 {
     static rgb_t last_c;
     static uint32_t last_mask = 0xffffffff;
     static int last_lum = -1;
+    static bool last_hb;
     lum = lum < 0 ? 0 : (lum > 255 ? 255 : lum);
-    if (mask == last_mask && lum == last_lum && memcmp(&c, &last_c, sizeof c) == 0) {
+    if (mask == last_mask && lum == last_lum && hb == last_hb && memcmp(&c, &last_c, sizeof c) == 0) {
         return; /* rovnaký obraz: neposielaj znova */
     }
     last_c = c;
     last_mask = mask;
     last_lum = lum;
+    last_hb = hb;
     xSemaphoreTake(led_mx, portMAX_DELAY);
     for (int i = 0; i < LED_N; i++) {
         bool on = mask & (1u << i);
-        led_strip_set_pixel(strip, i, on ? c.r * lum / 255 : 0, on ? c.g * lum / 255 : 0,
-                            on ? c.b * lum / 255 : 0);
+        rgb_t k = c;
+        if (i == 0 && hb) {
+            on = true;
+            k = hb_c;
+        }
+        led_strip_set_pixel(strip, i, on ? k.r * lum / 255 : 0, on ? k.g * lum / 255 : 0,
+                            on ? k.b * lum / 255 : 0);
     }
     led_strip_refresh(strip);
     xSemaphoreGive(led_mx);
+}
+
+static void led_mask(rgb_t c, uint32_t mask, int lum)
+{
+    led_frame(c, mask, lum, false, c);
 }
 
 /* ako doSignal(color, from, to) vo WsTally.ino */
@@ -488,6 +501,14 @@ static void wifi_from_message(char *arg)
 }
 
 /* ---------- správy z bridge (parseMessage z WsTally.ino + WIFI) ---------- */
+/* heartbeat: bridge posiela každú správu všetkým tally; pri každej TALLY-PGM/PVW sivá v pokoji krátko blikne na oranžovo */
+static volatile uint32_t hb_until = 0;
+#define HB_MS 40
+
+#ifndef WS_SILENT_MS
+#define WS_SILENT_MS 35000 /* bridge v pokoji posiela stav každých 10 s; 35 s = 3 vynechané cykly */
+#endif
+
 static void parse_message(char *msg)
 {
     while (*msg == ' ' || *msg == '\r' || *msg == '\n') msg++;
@@ -505,6 +526,7 @@ static void parse_message(char *msg)
         tally_locked = (val == 1);
         tally_state = tally_locked ? T_YELLOW : T_GRAY;
     } else if (strcmp(msg, "TALLY-PGM") == 0 || strcmp(msg, "TALLY-PVW") == 0) {
+        hb_until = (uint32_t)(esp_timer_get_time() / 1000) + HB_MS;
         if (msg[7] == 'G') {
             trs = pgm;
             pgm = val;
@@ -582,7 +604,8 @@ static void ws_task(void *p)
         snprintf(join, sizeof join, "JOIN %s", hostname);
         ws_send(ws, WS_TRANSPORT_OPCODES_TEXT, join);
 
-        int idle_ms = 0;
+        int idle_ms = 0;   /* od posledného prijatia alebo pingu: ping po 15 s */
+        int silent_ms = 0; /* od posledného prijatia čohokoľvek (správa, pong) */
         for (;;) {
             int pr = esp_transport_poll_read(ws, 500);
             if (pr < 0) {
@@ -594,6 +617,12 @@ static void ws_task(void *p)
             }
             if (pr == 0) {
                 idle_ms += 500;
+                silent_ms += 500;
+                if (silent_ms >= WS_SILENT_MS) {
+                    /* bridge posiela stav každých 10 s: ticho = mŕtve spojenie (bridge zmizol bez zatvorenia) */
+                    ESP_LOGW(TAG, "WS: %d s bez správy od bridge, pripájam znova", WS_SILENT_MS / 1000);
+                    break;
+                }
                 if (idle_ms >= 15000) { /* heartbeat ako enableHeartbeat(15000, …) */
                     if (ws_send(ws, WS_TRANSPORT_OPCODES_PING, NULL) < 0) {
                         break;
@@ -603,6 +632,7 @@ static void ws_task(void *p)
                 continue;
             }
             idle_ms = 0;
+            silent_ms = 0;
             int r = esp_transport_read(ws, buf, sizeof buf - 1, 2000);
             if (r < 0) {
                 break;
@@ -792,13 +822,17 @@ static void led_task(void *p)
                 }
                 rgb_t c = !(b & GOT_IP_BIT) ? C_BLUE : C_ORANGE;
                 led_range(blink ? c : C_BLACK, 0, 1, luminance);
-            } else if (st == T_GRAY) {
-                /* pokoj: iba 1. LED; najnižší stupeň (16) sivá nepreberá, ostáva na 48 (jedna LED by takmer nesvietila) */
-                led_range(C_GRAY, 0, 1, luminance < GRAY_MIN_LUM ? GRAY_MIN_LUM : luminance);
-            } else if (st == T_GREEN) {
-                led_range(C_GREEN, 1, LED_N, luminance); /* náhľad: bez 1. LED */
             } else {
-                led_range(st == T_RED ? C_RED : C_YELLOW, 0, LED_N, luminance);
+                /* heartbeat: pri každej správe PGM/PVW blikne iba stredová LED na oranžovo, ostatné LED sa nemenia */
+                bool hb = before(hb_until, now);
+                if (st == T_GRAY) {
+                    /* pokoj: iba 1. LED; najnižší stupeň (16) sivá nepreberá, ostáva na 48 (jedna LED by takmer nesvietila) */
+                    led_frame(C_GRAY, 1, luminance < GRAY_MIN_LUM ? GRAY_MIN_LUM : luminance, hb, C_ORANGE);
+                } else if (st == T_GREEN) {
+                    led_frame(C_GREEN, ((1u << LED_N) - 1) & ~1u, luminance, hb, C_ORANGE); /* náhľad: bez 1. LED */
+                } else {
+                    led_frame(st == T_RED ? C_RED : C_YELLOW, (1u << LED_N) - 1, luminance, hb, C_ORANGE);
+                }
             }
         }
         /* led_mask posiela do LED iba zmenený obraz, časté volanie je lacné */

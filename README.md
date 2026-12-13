@@ -43,8 +43,12 @@ Bridge posiela správy všetkým tally naraz, takže `WIFI` zmení všetky pripo
 | pokoj | stred svieti **sivo** |
 | PGM / PVW / zámok | červená / zelená bez stredu / žltá |
 | štart, režim ID | 3 s **ID**: 1-7 = počet bielych bodiek, 8 = každá druhá LED |
+| správa PGM/PVW z bridge (aj opakovaná každých 10 s) | **heartbeat**: stredová LED blikne na 40 ms oranžovo, ostatné LED sa nemenia |
 | zmena jasu tlačidlom | 1,5 s **žltá** na všetkých LED v novom jase, potom aktuálny stav |
 | podržanie tlačidla | LED sa postupne napĺňajú 1 → 7, plné = režim ID |
+
+Keď od bridge 35 s nepríde nič (bridge v pokoji opakuje stav každých 10 s), tally spojenie zatvorí a pripája
+sa znova (oranžové blikanie ako pri štarte); zachytí aj bridge, ktorý zmizol bez zatvorenia spojenia.
 
 Jas platí pre všetky stavy a farby. Sivá v pokoji nejde pod 48 (pri najnižšom stupni 16 svieti iba jedna LED).
 
