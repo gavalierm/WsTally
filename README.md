@@ -111,3 +111,8 @@ python tools/tally_serial.py /dev/cu.usbmodem2101 10 "TALLY-PGM 1"
 Skript potrebuje `pyserial` (je v prostredí ESP-IDF). Heslo z `WIFI` sa v logu nevypisuje.
 Keď je pri štarte servisnej zostavy pripojený počítač, firmvér počká 2 s, aby sa po resete nestratili prvé riadky logu;
 pri napájaní z nabíjačky štartuje hneď.
+
+## Nice to have
+
+- **OTA (aktualizácia cez Wi-Fi):** nový firmvér bez kábla a bez tlačidiel 9 + RST, napríklad na správu z bridge;
+  dnes treba produkčnú dosku na nahratie prepnúť rukou.
