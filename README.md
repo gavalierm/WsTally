@@ -13,6 +13,7 @@ Tally svetlá pre strih: doska ESP s LED shieldom sa cez Wi-Fi pripojí na WebSo
 - Wemos/LOLIN C3 Mini (ESP32-C3, 4 MB flash)
 - 7× WS2812 shield na pine **D4 (GPIO6)**; LED 1 je stred okrúhleho shieldu
 - vstavané tlačidlo **GPIO9**: krátke stlačenie = jas, podržanie = ID
+- vstavaná RGB LED dosky v2.1.0 (WS2812B, **GPIO7**) sa pri štarte zhasne a ostáva vypnutá
 
 ## Protokol (WebSocket, textové správy)
 
@@ -42,6 +43,7 @@ Bridge posiela správy všetkým tally naraz, takže `WIFI` zmení všetky pripo
 | pokoj | stred svieti **sivo** |
 | PGM / PVW / zámok | červená / zelená bez stredu / žltá |
 | štart, režim ID | 3 s **ID**: 1-7 = počet bielych bodiek, 8 = každá druhá LED |
+| zmena jasu tlačidlom | 1,5 s **žltá** na všetkých LED v novom jase, potom aktuálny stav |
 | podržanie tlačidla | LED sa postupne napĺňajú 1 → 7, plné = režim ID |
 
 Jas platí pre všetky stavy a farby. Sivá v pokoji nejde pod 48 (pri najnižšom stupni 16 svieti iba jedna LED).
@@ -59,7 +61,7 @@ Jas platí pre všetky stavy a farby. Sivá v pokoji nejde pod 48 (pri najnižš
 
 | Akcia | Účinok |
 |---|---|
-| **krátke stlačenie** | jas o stupeň nižšie: 255 → 128 → 48 → 16 → 255 (reaguje po pustení) |
+| **krátke stlačenie** | jas o stupeň nižšie: 255 → 128 → 48 → 16 → 255 (reaguje po pustení); 1,5 s ukáže nový jas žltou na všetkých LED |
 | **podržanie 1 s** | animácia 1 → 7 LED, potom **režim ID**: ukáže ID, každé krátke stlačenie ho posunie (… 7 → 8 → 1); po 3 s bez stlačenia sa režim sám vypne |
 
 - **Jas** je jedna hodnota pre tlačidlo aj `SET-LUMINANCE`, platí posledná zmena. Tlačidlo ide z aktuálneho
@@ -91,3 +93,5 @@ python tools/tally_serial.py /dev/cu.usbmodem2101 10 "TALLY-PGM 1"
 ```
 
 Skript potrebuje `pyserial` (je v prostredí ESP-IDF). Heslo z `WIFI` sa v logu nevypisuje.
+Keď je pri štarte pripojený počítač, firmvér počká 2 s, aby sa po resete nestratili prvé riadky logu;
+pri napájaní z nabíjačky štartuje hneď.

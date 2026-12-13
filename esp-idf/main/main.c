@@ -97,8 +97,39 @@ static int32_t nvs_get_i32_def(const char *key, int32_t def)
 static led_strip_handle_t strip;
 static SemaphoreHandle_t led_mx;
 
+/* LOLIN C3 Mini v2.1.0 má na doske RGB LED WS2812B na GPIO7. Firmvér ju nepoužíva,
+   ale s nevedeným vstupom si pri štarte môže zachytiť náhodnú farbu a svietiť.
+   Pošle sa jej jeden zhasnutý rámec a pin potom drží v nule (bez nových dát). */
+#define BOARD_LED_GPIO 7
+static void board_led_off(void)
+{
+    led_strip_handle_t s = NULL;
+    led_strip_config_t sc = {
+        .strip_gpio_num = BOARD_LED_GPIO,
+        .max_leds = 1,
+        .led_pixel_format = LED_PIXEL_FORMAT_GRB,
+        .led_model = LED_MODEL_WS2812,
+    };
+    led_strip_rmt_config_t rc = {
+        .clk_src = RMT_CLK_SRC_DEFAULT,
+        .resolution_hz = 10 * 1000 * 1000,
+    };
+    if (led_strip_new_rmt_device(&sc, &rc, &s) == ESP_OK) {
+        led_strip_clear(s);
+        led_strip_del(s);
+        ESP_LOGI(TAG, "LED: vstavaná RGB (GPIO%d) zhasnutá", BOARD_LED_GPIO);
+    } else {
+        ESP_LOGW(TAG, "LED: vstavanú RGB (GPIO%d) sa nepodarilo zhasnúť", BOARD_LED_GPIO);
+    }
+    gpio_reset_pin(BOARD_LED_GPIO);
+    gpio_set_pull_mode(BOARD_LED_GPIO, GPIO_FLOATING);
+    gpio_set_direction(BOARD_LED_GPIO, GPIO_MODE_OUTPUT);
+    gpio_set_level(BOARD_LED_GPIO, 0);
+}
+
 static void led_init(void)
 {
+    board_led_off();
     led_strip_config_t sc = {
         .strip_gpio_num = CONFIG_TALLY_LED_GPIO,
         .max_leds = LED_N,
@@ -623,7 +654,9 @@ static void console_task(void *p)
  */
 static volatile uint32_t id_show_until = 0;     /* zobrazenie ID (aj po štarte) */
 static volatile uint32_t id_mode_until = 0;     /* režim zmeny ID po podržaní tlačidla */
+static volatile uint32_t lum_show_until = 0;    /* náhľad jasu po krátkom stlačení: 7 LED žltá */
 static volatile uint32_t hold_start = 0;        /* začiatok podržania, platí pri holding */
+#define LUM_SHOW_MS 1500
 static volatile bool holding = false;
 #define HOLD_MS 1000      /* podržanie na režim ID */
 #define HOLD_ANIM_MS 200  /* animácia až po 0,2 s, krátke stlačenie nebliká */
@@ -694,6 +727,7 @@ static void button_task(void *p)
                         id_mode_until = now + 3000;
                     } else {
                         brightness_step();
+                        lum_show_until = now + LUM_SHOW_MS;
                     }
                 }
             }
@@ -733,6 +767,9 @@ static void led_task(void *p)
         }
         if (before(id_show_until, now)) {
             led_mask(C_WHITE, id_mask(tally_id), luminance);
+        } else if (before(lum_show_until, now)) {
+            /* ručná zmena jasu: pracovná (žltá) farba na všetkých LED v novom jase */
+            led_range(C_YELLOW, 0, LED_N, luminance);
         } else {
             EventBits_t b = xEventGroupGetBits(ev);
             uint8_t st = tally_locked ? T_YELLOW : tally_state;
@@ -761,6 +798,14 @@ static void led_task(void *p)
 /* ---------- štart ---------- */
 void app_main(void)
 {
+    /* Po resete sa USB na počítači pripája znova a prvé riadky logu by sa stratili.
+       Keď je pripojený počítač (prichádzajú SOF rámce), počkaj, kým port otvorí;
+       pri napájaní z nabíjačky sa nečaká. */
+    vTaskDelay(pdMS_TO_TICKS(20));
+    if (usb_serial_jtag_is_connected()) {
+        vTaskDelay(pdMS_TO_TICKS(2000));
+        ESP_LOGI(TAG, "USB: počítač pripojený, štart po 2 s");
+    }
     led_mx = xSemaphoreCreateMutex();
     ev = xEventGroupCreate();
     led_init();
