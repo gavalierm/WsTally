@@ -72,20 +72,31 @@ Jas platí pre všetky stavy a farby. Sivá v pokoji nejde pod 48 (pri najnižš
 
 Potrebné: [ESP-IDF v5.4](https://docs.espressif.com/projects/esp-idf/en/v5.4.2/esp32c3/get-started/) (cmake, ninja).
 
+Dve zostavy:
+
+| Zostava | Konfigurácia | USB |
+|---|---|---|
+| **produkčná** (`build-prod`) | `sdkconfig.defaults` | žiadna konzola ani log; firmvér po štarte vypne USB, PC dosku nevidí a nemôže ju resetovať |
+| **servisná** (`build-servis`) | `sdkconfig.defaults` + `sdkconfig.servis.defaults` | log a správy cez USB (nahratie Wi-Fi, ladenie) |
+
 ```sh
 . ~/esp/esp-idf/export.sh
 cd esp-idf
-idf.py set-target esp32c3          # iba prvýkrát
-idf.py build
-idf.py -p /dev/cu.usbmodem* erase-flash flash   # erase-flash zmaže aj ID a siete
+tools/nahraj.sh                  # produkčná zostava, bez mazania flash (ID, jas a siete ostanú)
+tools/nahraj.sh siete.txt        # servisná -> "WIFI ssid heslo" za každý riadok súboru -> produkčná
+tools/nahraj.sh --servis         # iba servisná zostava
 ```
+
+**Doska s produkčnou zostavou sa v PC neukáže.** Na ďalšie nahratie drž pri zapájaní USB tlačidlo
+dosky (GPIO9 = BOOT); doska sa ohlási v režime nahrávania a `tools/nahraj.sh` ju nájde.
+Úplné zmazanie (aj ID a sietí): `idf.py -B build-prod -D SDKCONFIG=build-prod/sdkconfig -p <port> erase-flash flash`.
 
 Nastavenia (predvolená Wi-Fi, server, piny, počet LED) sú v `idf.py menuconfig` → *Tally*
 (`main/Kconfig.projbuild`).
 
-### Sieť a test cez USB
+### Sieť a test cez USB (servisná zostava)
 
-USB sériová linka prijíma rovnaké správy ako bridge, takže sieť sa dá uložiť bez servera:
+USB sériová linka servisnej zostavy prijíma rovnaké správy ako bridge, takže sieť sa dá uložiť bez servera:
 
 ```sh
 python tools/tally_serial.py /dev/cu.usbmodem2101 30 "WIFI mojaSiet mojeHeslo"
@@ -93,5 +104,5 @@ python tools/tally_serial.py /dev/cu.usbmodem2101 10 "TALLY-PGM 1"
 ```
 
 Skript potrebuje `pyserial` (je v prostredí ESP-IDF). Heslo z `WIFI` sa v logu nevypisuje.
-Keď je pri štarte pripojený počítač, firmvér počká 2 s, aby sa po resete nestratili prvé riadky logu;
+Keď je pri štarte servisnej zostavy pripojený počítač, firmvér počká 2 s, aby sa po resete nestratili prvé riadky logu;
 pri napájaní z nabíjačky štartuje hneď.

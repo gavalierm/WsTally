@@ -4,3 +4,4 @@ esp-idf/sdkconfig
 esp-idf/sdkconfig.old
 esp-idf/managed_components/
 __pycache__/
+esp-idf/build-*/

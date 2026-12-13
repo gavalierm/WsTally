@@ -12,7 +12,7 @@
  *   a ukáže ho na 7-LED shielde (1-7 = počet bodiek, 8 = každá druhá LED)
  * - 7x WS2812 shield na D4 (GPIO6)
  *
- * Log ide na UART0 aj USB Serial/JTAG.
+ * Log a USB konzola iba v servisnej zostave (sdkconfig.servis); produkčná zostava je bez USB komunikácie.
  */
 #include <string.h>
 #include <stdlib.h>
@@ -37,8 +37,17 @@
 #include "esp_transport_ws.h"
 #include "lwip/netdb.h"
 #include "lwip/inet.h"
+/* Servisná zostava (sdkconfig.servis) má konzolu na USB Serial/JTAG: log a správy cez USB (WIFI pri nahrávaní).
+   Produkčná zostava nemá konzolu ani USB rozhranie: PC dosku po štarte nevidí a nemôže ju resetovať. */
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#define TALLY_USB 1
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
+#else
+#define TALLY_USB 0
+#include "hal/usb_serial_jtag_ll.h"
+#include "esp_private/periph_ctrl.h"
+#endif
 
 static const char *TAG = "tally";
 
@@ -620,7 +629,8 @@ static void ws_task(void *p)
     }
 }
 
-/* ---------- sériová linka: rovnaké správy ako z bridge (test, WIFI bez servera) ---------- */
+/* ---------- sériová linka (iba servisná zostava): rovnaké správy ako z bridge (test, WIFI bez servera) ---------- */
+#if TALLY_USB
 static void console_task(void *p)
 {
     usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
@@ -647,6 +657,7 @@ static void console_task(void *p)
         }
     }
 }
+#endif
 
 /* ---------- tlačidlo ----------
  * Časy zdieľané medzi úlohami sú 32-bitové milisekundy: 64-bitový zápis je na ESP32-C3 dvojkrokový
@@ -801,11 +812,23 @@ void app_main(void)
     /* Po resete sa USB na počítači pripája znova a prvé riadky logu by sa stratili.
        Keď je pripojený počítač (prichádzajú SOF rámce), počkaj, kým port otvorí;
        pri napájaní z nabíjačky sa nečaká. */
+#if !TALLY_USB
+    /* ESP-IDF vypína USB Serial/JTAG iba po zapnutí napájania, nie po resete jadra (napr. po nahratí);
+       vypni ho vždy: PC dosku nevidí a nemôže ju resetovať */
+    /* odpoj D+/D- (bez pull-up, s pull-down = SE0): PC zariadenie odhlási; potom vypni pad a hodiny */
+    const usb_serial_jtag_pull_override_vals_t off = {.dp_pu = false, .dm_pu = false, .dp_pd = true, .dm_pd = true};
+    usb_serial_jtag_ll_phy_enable_pull_override(&off);
+    usb_serial_jtag_ll_phy_enable_pad(false);
+    PERIPH_RCC_ATOMIC() {
+        usb_serial_jtag_ll_enable_bus_clock(false);
+    }
+#else
     vTaskDelay(pdMS_TO_TICKS(20));
     if (usb_serial_jtag_is_connected()) {
         vTaskDelay(pdMS_TO_TICKS(2000));
         ESP_LOGI(TAG, "USB: počítač pripojený, štart po 2 s");
     }
+#endif
     led_mx = xSemaphoreCreateMutex();
     ev = xEventGroupCreate();
     led_init();
@@ -834,5 +857,7 @@ void app_main(void)
 
     wifi_start();
     xTaskCreate(ws_task, "ws", 6144, NULL, 5, NULL);
+#if TALLY_USB
     xTaskCreate(console_task, "con", 4096, NULL, 3, NULL);
+#endif
 }
