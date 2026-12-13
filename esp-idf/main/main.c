@@ -72,7 +72,7 @@ static const rgb_t C_BLUE   = {0, 0, 255};
 static const rgb_t C_ORANGE = {255, 100, 0};
 static const rgb_t C_WHITE  = {255, 255, 255};
 static const rgb_t C_YELLOW = {255, 200, 0};
-static const rgb_t C_HB     = {172, 68, 0};  /* heartbeat: oranžová s rovnakou intenzitou ako sivá (súčet 240) */
+static const rgb_t C_HB     = {138, 54, 0};  /* heartbeat: oranžová, o 20 % slabšia ako sivá (súčet 192 oproti 240) */
 enum { T_GRAY, T_RED, T_GREEN, T_YELLOW };
 static volatile uint8_t tally_state = T_GRAY; /* jeden bajt: úlohy WS a LED ho čítajú bez polovičných hodnôt */
 
